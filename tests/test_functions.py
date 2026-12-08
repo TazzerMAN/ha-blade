@@ -262,6 +262,38 @@ async def test_script_without_result(
     assert result.data == {"result": "Success"}
 
 
+DEVICE_FN = """
+- spec:
+    name: device_step
+  function:
+    type: script
+    sequence:
+      - device_id: unknown_device
+        domain: light
+        type: turn_on
+        entity_id: light.salon
+"""
+
+
+async def test_script_actions_fully_validated(hass: HomeAssistant) -> None:
+    """A script step gets Home Assistant's full action validation before it runs."""
+    calls: list[ServiceCall] = async_mock_service(hass, "light", "turn_on")
+    tool = FunctionTool(parse_functions(DEVICE_FN)[0])
+    context = llm.LLMContext(
+        platform="blade",
+        context=Context(),
+        language="en",
+        assistant=None,
+        device_id=None,
+    )
+    result = await tool.async_call(
+        hass, llm.ToolInput(tool_name="device_step", tool_args={}), context
+    )
+    assert result.error is True
+    assert result.data == {"error": "Unknown device 'unknown_device'"}
+    assert calls == []
+
+
 async def test_native_execute_services(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_client: MagicMock
 ) -> None:
