@@ -19,7 +19,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
-from homeassistant.helpers.script import Script
+from homeassistant.helpers.script import Script, async_validate_actions_config
 from homeassistant.helpers.template import Template
 
 from .const import DOMAIN
@@ -178,7 +178,10 @@ async def _run_script(
     llm_context: llm.LLMContext,
 ) -> Any:
     """Run the sequence; its _function_result variable is the answer."""
-    script = Script(hass, cv.SCRIPT_SCHEMA(spec.config["sequence"]), spec.name, DOMAIN)
+    sequence = await async_validate_actions_config(
+        hass, cv.SCRIPT_SCHEMA(spec.config["sequence"])
+    )
+    script = Script(hass, sequence, spec.name, DOMAIN)
     result = await script.async_run(run_variables=args, context=llm_context.context)
     if result is None:
         return "Success"
