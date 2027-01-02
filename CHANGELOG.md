@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1
 
 - A garbled answer from Blade, or a connection lost in the middle of one, now ends with a clear error instead of an unexpected one.
 - A structured answer full of blanks no longer freezes Home Assistant.
