@@ -29,7 +29,6 @@ from custom_components.blade.const import (
 )
 from custom_components.blade.entity import (
     BladeEntity,
-    content_to_message,
     format_structure,
     format_tool,
     transform_stream,
@@ -486,11 +485,6 @@ async def test_attachment_unsupported_type(
 
 
 # ------------------------------------------------------------ Pure helpers
-
-
-def test_content_to_message_unknown_role() -> None:
-    """Content that is neither chat nor tool is skipped."""
-    assert content_to_message(MagicMock(role="mystery")) is None
 
 
 async def test_transform_stream_defaults() -> None:
