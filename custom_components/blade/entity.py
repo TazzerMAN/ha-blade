@@ -108,7 +108,7 @@ def format_structure(
     }
 
 
-def content_to_message(content: conversation.Content) -> dict[str, Any] | None:
+def content_to_message(content: conversation.Content) -> dict[str, Any]:
     """Convert chat log content to a chat completions message."""
     if isinstance(content, conversation.ToolResultContent):
         return {
@@ -118,24 +118,22 @@ def content_to_message(content: conversation.Content) -> dict[str, Any] | None:
                 {"data": content.result.data, "error": content.result.error}
             ),
         }
-    if content.role in ("system", "user"):
+    if isinstance(content, (conversation.SystemContent, conversation.UserContent)):
         return {"role": content.role, "content": content.content or ""}
-    if isinstance(content, conversation.AssistantContent):
-        message: dict[str, Any] = {"role": "assistant", "content": content.content}
-        if content.tool_calls:
-            message["tool_calls"] = [
-                {
-                    "type": "function",
-                    "id": call.id,
-                    "function": {
-                        "name": call.tool_name,
-                        "arguments": json_dumps(call.tool_args),
-                    },
-                }
-                for call in content.tool_calls
-            ]
-        return message
-    return None
+    message: dict[str, Any] = {"role": "assistant", "content": content.content}
+    if content.tool_calls:
+        message["tool_calls"] = [
+            {
+                "type": "function",
+                "id": call.id,
+                "function": {
+                    "name": call.tool_name,
+                    "arguments": json_dumps(call.tool_args),
+                },
+            }
+            for call in content.tool_calls
+        ]
+    return message
 
 
 def _decode_arguments(arguments: str) -> Any:
@@ -299,11 +297,7 @@ class BladeEntity(Entity):
     ) -> None:
         """Run the model over the chat log until no tool call is left."""
         args = self._model_args(chat_log)
-        messages = [
-            message
-            for content in chat_log.content
-            if (message := content_to_message(content)) is not None
-        ]
+        messages = [content_to_message(content) for content in chat_log.content]
 
         last = chat_log.content[-1]
         if last.role == "user" and last.attachments:
@@ -333,14 +327,13 @@ class BladeEntity(Entity):
             try:
                 messages.extend(
                     [
-                        message
+                        content_to_message(content)
                         async for content in chat_log.async_add_delta_content_stream(
                             self.entity_id,
                             transform_stream(
                                 client.chat_stream({**args, "messages": messages})
                             ),
                         )
-                        if (message := content_to_message(content)) is not None
                     ]
                 )
             except BladeError as err:
