@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from json import JSONDecodeError
 from typing import TYPE_CHECKING, Any, override
 
@@ -33,7 +32,7 @@ if TYPE_CHECKING:
 
 PARALLEL_UPDATES = 0
 MAX_STRUCTURE_CORRECTIONS = 1
-_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
+_FENCE = "```"
 
 
 async def async_setup_entry(
@@ -236,9 +235,12 @@ def _parse_structured(text: str, structure: probatio.Schema) -> Any:
 
 def _strip_fences(text: str) -> str:
     """Remove a Markdown code fence some models wrap JSON in."""
-    if match := _FENCE.fullmatch(text.strip()):
-        return match.group(1).strip()
-    return text.strip()
+    text = text.strip()
+    if len(text) >= 2 * len(_FENCE) and text.startswith(_FENCE):
+        inner = text.removeprefix(_FENCE).removeprefix("json")
+        if inner.endswith(_FENCE):
+            return inner.removesuffix(_FENCE).strip()
+    return text
 
 
 def _sniff_image_mime(data: bytes) -> str:

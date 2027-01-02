@@ -24,6 +24,8 @@ HTTP_UNAUTHORIZED = 401
 HTTP_PAYMENT_REQUIRED = 402
 # 503: no replica yet; 504: a boot (or, rarely, a generation) outlasted the gateway.
 COLD_START_STATUSES = frozenset({503, 504})
+# What reading a JSON document of an unexpected shape can raise.
+_MALFORMED = (ArithmeticError, AttributeError, RecursionError, TypeError, ValueError)
 
 
 class BladeError(Exception):
@@ -248,30 +250,27 @@ class BladeClient:
             },
         )
         async with response:
-            async for event in _iter_sse(response.content):
-                if (error := event.get("error")) is not None:
-                    raise BladeApiError(
-                        HTTP_OK, error.get("code"), error.get("message", "")
-                    )
-                self._report_tokens(model, event.get("usage"))
-                search = event.get("web_search") or {}
-                if search.get("status") == "done":
-                    self._report(
-                        model,
-                        extra_cost=float(search.get("searches") or 0)
-                        * float(search.get("price_per_search") or 0),
-                    )
-                for choice in event.get("choices") or ():
-                    delta = choice.get("delta") or {}
-                    yield StreamDelta(
-                        role=delta.get("role"),
-                        content=delta.get("content") or None,
-                        reasoning=delta.get("reasoning")
-                        or delta.get("reasoning_content")
-                        or None,
-                        tool_calls=delta.get("tool_calls") or [],
-                        finish_reason=choice.get("finish_reason"),
-                    )
+            async for data in _iter_sse(response.content):
+                try:
+                    deltas = self._read_event(model, json.loads(data))
+                except _MALFORMED as err:
+                    raise BladeError("unreadable event in the answer stream") from err
+                for delta in deltas:
+                    yield delta
+
+    def _read_event(self, model: str, event: Any) -> list[StreamDelta]:
+        """Report what a stream event costs and return its deltas."""
+        if (error := event.get("error")) is not None:
+            raise BladeApiError(HTTP_OK, error.get("code"), error.get("message", ""))
+        self._report_tokens(model, event.get("usage"))
+        search = event.get("web_search") or {}
+        if search.get("status") == "done":
+            self._report(
+                model,
+                extra_cost=float(search.get("searches") or 0)
+                * float(search.get("price_per_search") or 0),
+            )
+        return [_read_choice(choice) for choice in event.get("choices") or ()]
 
     async def transcribe(
         self,
@@ -462,13 +461,40 @@ async def _raise_for_error(response: aiohttp.ClientResponse) -> None:
     raise BladeApiError(response.status, code, message)
 
 
-async def _iter_sse(content: aiohttp.StreamReader) -> AsyncGenerator[dict[str, Any]]:
-    """Yield the JSON events of a server-sent event stream."""
+def _read_choice(choice: Any) -> StreamDelta:
+    """Turn one streamed choice into a delta; raise TypeError on a wrong type."""
+    delta = choice.get("delta") or {}
+    tool_calls = delta.get("tool_calls") or []
+    for call in tool_calls:
+        function = call.get("function") or {}
+        _check_text(call.get("id"), function.get("name"), function.get("arguments"))
+        if not isinstance(call.get("index") or 0, int):
+            raise TypeError("the tool call index is not a number")
+    content = delta.get("content") or None
+    reasoning = delta.get("reasoning") or delta.get("reasoning_content") or None
+    _check_text(content, reasoning)
+    return StreamDelta(
+        role=delta.get("role"),
+        content=content,
+        reasoning=reasoning,
+        tool_calls=tool_calls,
+        finish_reason=choice.get("finish_reason"),
+    )
+
+
+def _check_text(*values: Any) -> None:
+    """Raise TypeError unless every value is a string or missing."""
+    if not all(value is None or isinstance(value, str) for value in values):
+        raise TypeError("text is expected")
+
+
+async def _iter_sse(content: aiohttp.StreamReader) -> AsyncGenerator[bytes]:
+    """Yield the JSON data of each event in a server-sent event stream."""
     async for raw in content:
-        line = raw.decode().strip()
-        if not line.startswith("data:"):
+        line = raw.strip()
+        if not line.startswith(b"data:"):
             continue  # keep-alive comments and blank separators
-        data = line.removeprefix("data:").strip()
-        if data == "[DONE]":
+        data = line.removeprefix(b"data:").strip()
+        if data == b"[DONE]":
             return
-        yield json.loads(data)
+        yield data

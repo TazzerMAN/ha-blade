@@ -136,17 +136,24 @@ def content_to_message(content: conversation.Content) -> dict[str, Any]:
     return message
 
 
-def _decode_arguments(arguments: str) -> Any:
-    if not arguments:
-        return {}
+def _decode_arguments(arguments: str) -> dict[str, Any]:
     try:
-        return json.loads(arguments)
-    except json.JSONDecodeError as err:
-        raise HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key="tool_args_parse_error",
-            translation_placeholders={"error": str(err)},
-        ) from err
+        args = json.loads(arguments or "null")
+    except (RecursionError, ValueError) as err:
+        raise _arguments_error(str(err)) from err
+    if args is None:
+        return {}
+    if not isinstance(args, dict):
+        raise _arguments_error("an object is expected")
+    return args
+
+
+def _arguments_error(problem: str) -> HomeAssistantError:
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key="tool_args_parse_error",
+        translation_placeholders={"error": problem},
+    )
 
 
 async def transform_stream(
@@ -168,7 +175,7 @@ async def transform_stream(
             data["thinking_content"] = delta.reasoning
         for call in delta.tool_calls:
             current = calls.setdefault(
-                call.get("index", 0), {"id": "", "name": "", "arguments": ""}
+                call.get("index") or 0, {"id": "", "name": "", "arguments": ""}
             )
             current["id"] = call.get("id") or current["id"]
             function = call.get("function") or {}

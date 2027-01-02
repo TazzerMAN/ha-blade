@@ -55,7 +55,7 @@ def parse_functions(text: str | None) -> list[FunctionSpec]:
         return []
     try:
         raw = yaml.safe_load(text)
-    except yaml.YAMLError as err:
+    except Exception as err:  # PyYAML lets bare Python errors out on odd scalars
         raise FunctionsError(f"YAML: {err}") from err
     if not isinstance(raw, list):
         raise FunctionsError("a list of functions is expected")
@@ -91,12 +91,13 @@ def _parse_one(index: int, item: Any) -> FunctionSpec:
 def _check_function(name: str, function: dict[str, Any]) -> None:
     """Check the ``function`` part against the supported types."""
     kind = function.get("type")
-    if kind not in FUNCTION_TYPES:
+    if not isinstance(kind, str) or kind not in FUNCTION_TYPES:
         raise FunctionsError(f"{name}: unsupported type {kind!r}")
-    if kind == "native" and function.get("name") not in NATIVE_FUNCTIONS:
-        raise FunctionsError(
-            f"{name}: unsupported native function {function.get('name')!r}"
-        )
+    native = function.get("name")
+    if kind == "native" and (
+        not isinstance(native, str) or native not in NATIVE_FUNCTIONS
+    ):
+        raise FunctionsError(f"{name}: unsupported native function {native!r}")
     if kind == "script" and not isinstance(function.get("sequence"), list):
         raise FunctionsError(f"{name}: script needs a sequence")
     if kind == "template" and not isinstance(function.get("value_template"), str):

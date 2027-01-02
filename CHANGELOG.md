@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A garbled answer from Blade now ends with a clear error instead of an unexpected one.
+- A structured answer full of blanks no longer freezes Home Assistant.
+- Custom functions with a malformed value, such as an impossible date, now show what is wrong in the form instead of failing.
+
 ## 1.1.0
 
 - AI tasks check structured answers against the requested structure. When the model misses it, Blade gets one correction naming the problem; if the second answer still does not fit, the error says what is wrong.

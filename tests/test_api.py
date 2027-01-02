@@ -25,6 +25,7 @@ from custom_components.blade.api import (
     BladeAuthenticationError,
     BladeClient,
     BladeConnectionError,
+    BladeError,
     BladeModel,
 )
 
@@ -284,6 +285,30 @@ async def test_chat_stream_error_event(
     with pytest.raises(BladeApiError, match="overloaded: try later") as err:
         _ = [d async for d in client.chat_stream({})]
     assert err.value.status == 200
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        "{",
+        "3",
+        pytest.param("[" * 100_000, id="nested"),
+        '{"error": "busy"}',
+        '{"choices": 3}',
+        '{"choices": [{"delta": {"content": 3}}]}',
+        '{"choices": [{"delta": {"reasoning": ["a"]}}]}',
+        '{"choices": [{"delta": {"tool_calls": [{"index": "0"}]}}]}',
+        '{"choices": [{"delta": {"tool_calls": [{"function": {"arguments": {}}}]}}]}',
+        '{"usage": {"prompt_tokens": 1' + "0" * 400 + "}}",
+    ],
+)
+async def test_chat_stream_unreadable_event(
+    client: BladeClient, aioclient_mock: AiohttpClientMocker, data: str
+) -> None:
+    """An event of an unexpected shape is a Blade error, not a crash."""
+    aioclient_mock.post(f"{BASE}/chat/completions", text=f"data: {data}\n")
+    with pytest.raises(BladeError, match="unreadable event"):
+        _ = [d async for d in client.chat_stream({})]
 
 
 async def test_chat_stream_http_error(

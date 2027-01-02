@@ -148,6 +148,13 @@ def test_parse_default_parameters() -> None:
     ("text", "message"),
     [
         ("a: [", "YAML"),
+        ("- 2024-99-99", "YAML"),
+        pytest.param("[" * 3000, "YAML", id="nested"),
+        ("- {spec: {name: a}, function: {type: []}}", "unsupported type"),
+        (
+            "- {spec: {name: a}, function: {type: native, name: {}}}",
+            "unsupported native",
+        ),
         ("spec: {}", "list of functions"),
         ("- 3", "spec and function"),
         ("- {spec: {name: a}}", "spec and function"),
