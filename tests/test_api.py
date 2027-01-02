@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
+from aiohttp.http_exceptions import LineTooLong
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from multidict import CIMultiDict
@@ -309,6 +310,53 @@ async def test_chat_stream_unreadable_event(
     aioclient_mock.post(f"{BASE}/chat/completions", text=f"data: {data}\n")
     with pytest.raises(BladeError, match="unreadable event"):
         _ = [d async for d in client.chat_stream({})]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        aiohttp.ClientPayloadError("cut off"),
+        TimeoutError(),
+        LineTooLong(b"data: ", 10),
+        ValueError("not JSON"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+@pytest.mark.parametrize("call", ["chat", "stream", "transcribe", "speech", "error"])
+async def test_answer_lost_while_reading(
+    client: BladeClient, call: str, error: Exception
+) -> None:
+    """Losing the connection in the middle of an answer is a connection error."""
+
+    async def content() -> AsyncGenerator[bytes]:
+        yield b'data: {"choices": [{"delta": {"content": "x"}}]}\n'
+        raise error
+
+    response = MagicMock(status=500 if call == "error" else 200, content=content())
+    response.__aexit__.return_value = None
+    for method in ("json", "read", "text"):
+        setattr(response, method, AsyncMock(side_effect=error))
+    received = []
+
+    async def ask() -> None:
+        match call:
+            case "stream":
+                async for delta in client.chat_stream({}):
+                    received.append(delta.content)  # noqa: PERF401
+            case "transcribe":
+                await client.transcribe(b"", "a.wav", "m")
+            case "speech":
+                await client.speech("hi", "m", "v")
+            case _:
+                await client.chat({})
+
+    with (
+        patch.object(client._session, "request", AsyncMock(return_value=response)),
+        pytest.raises(BladeConnectionError, match=r"the answer was not readable: ."),
+    ):
+        await ask()
+    assert received == (["x"] if call == "stream" else [])
+    response.__aexit__.assert_awaited_once()
 
 
 async def test_chat_stream_http_error(
