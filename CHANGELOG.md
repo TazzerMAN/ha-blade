@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A garbled answer from Blade now ends with a clear error instead of an unexpected one.
+- A garbled answer from Blade, or a connection lost in the middle of one, now ends with a clear error instead of an unexpected one.
 - A structured answer full of blanks no longer freezes Home Assistant.
 - Custom functions with a malformed value, such as an impossible date, now show what is wrong in the form instead of failing.
 

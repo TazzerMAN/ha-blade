@@ -7,11 +7,13 @@ import base64
 import binascii
 import json
 from collections.abc import AsyncGenerator, AsyncIterable, Callable, Mapping
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Protocol, Self
 
 import aiohttp
+from aiohttp.http_exceptions import HttpProcessingError
 
 DEFAULT_BASE_URL = "https://api.models.blade.sh/v1"
 SPEECH_STREAM_PATH = "/audio/speech/stream"
@@ -217,7 +219,7 @@ class BladeClient:
         self, method: str, path: str, json_body: Any = None
     ) -> dict[str, Any]:
         response = await self._request(method, path, json_body=json_body)
-        async with response:
+        async with _reading(response):
             result: dict[str, Any] = await response.json()
             return result
 
@@ -249,7 +251,7 @@ class BladeClient:
                 "stream_options": {"include_usage": True},
             },
         )
-        async with response:
+        async with _reading(response):
             async for data in _iter_sse(response.content):
                 try:
                     deltas = self._read_event(model, json.loads(data))
@@ -290,7 +292,7 @@ class BladeClient:
         if prompt:
             form.add_field("prompt", prompt)
         response = await self._request("POST", "/audio/transcriptions", data=form)
-        async with response:
+        async with _reading(response):
             payload = await response.json()
         usage = payload.get("usage") or {}
         if seconds := usage.get("seconds"):
@@ -304,7 +306,7 @@ class BladeClient:
             "/audio/speech",
             json_body={"model": model, "input": text, "voice": voice},
         )
-        async with response:
+        async with _reading(response):
             audio = await response.read()
         # 24 kHz mono 16-bit PCM after a 44-byte WAV header.
         self._report(model, audio_seconds=max(len(audio) - 44, 0) / 48000)
@@ -447,9 +449,20 @@ async def _relay_speech(
         await ws.close()
 
 
+@asynccontextmanager
+async def _reading(response: aiohttp.ClientResponse) -> AsyncGenerator[None]:
+    """Close the response after use; raise BladeConnectionError if reading it fails."""
+    try:
+        async with response:
+            yield
+    except (aiohttp.ClientError, HttpProcessingError, TimeoutError, ValueError) as err:
+        problem = str(err) or type(err).__name__
+        raise BladeConnectionError(f"the answer was not readable: {problem}") from err
+
+
 async def _raise_for_error(response: aiohttp.ClientResponse) -> None:
     """Turn an error envelope into the matching exception."""
-    async with response:
+    async with _reading(response):
         try:
             payload = await response.json(content_type=None)
             error = payload.get("error") or {}
