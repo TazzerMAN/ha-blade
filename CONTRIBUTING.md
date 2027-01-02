@@ -34,13 +34,21 @@ The development environment pins the Home Assistant release the integration targ
 ## Before you open a pull request
 
 ```sh
-uv run ruff format custom_components tests
-uv run ruff check custom_components tests
+uv run ruff format custom_components tests fuzz
+uv run ruff check custom_components tests fuzz
 uv run mypy custom_components
 uv run pytest --cov
 ```
 
 The suite must stay at 100 % line and branch coverage, with no network access: mock Blade, never call it.
+
+The code reading streamed answers, structured answers and custom functions is also fuzzed with [Atheris](https://github.com/google/atheris), on Linux x86-64:
+
+```sh
+PYTHONPATH=. uv run --group fuzz python fuzz/fuzz_stream.py -max_total_time=60
+```
+
+When a run finds a crash, fix it and add the input to the test suite.
 
 `main` only changes through pull requests. A pull request merges, squashed into one signed commit, once the tests, hassfest, the Marketplace catalog validation, the sign-off and the title checks pass.
 

@@ -638,6 +638,12 @@ def test_strip_fences(text: str, expected: str) -> None:
     assert _strip_fences(text) == expected
 
 
+def test_strip_fences_long_blank() -> None:
+    """An unclosed fence full of blanks is read at once, whatever its length."""
+    text = "```json" + " " * 1_000_000 + "x"
+    assert _strip_fences(text) == text
+
+
 def test_sniff_image_mime() -> None:
     """Unknown data defaults to PNG."""
     assert _sniff_image_mime(b"\xff\xd8x") == "image/jpeg"

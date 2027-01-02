@@ -487,6 +487,32 @@ async def test_attachment_unsupported_type(
 # ------------------------------------------------------------ Pure helpers
 
 
+@pytest.mark.parametrize(
+    "arguments", ["[1]", "3", pytest.param("[" * 100_000, id="nested")]
+)
+async def test_transform_stream_bad_arguments(arguments: str) -> None:
+    """Tool arguments that are not an object are refused."""
+
+    async def deltas() -> Any:
+        yield StreamDelta(tool_calls=[{"function": {"arguments": arguments}}])
+
+    with pytest.raises(HomeAssistantError) as err:
+        _ = [d async for d in transform_stream(deltas())]
+    assert err.value.translation_key == "tool_args_parse_error"
+
+
+async def test_transform_stream_null_call_fields() -> None:
+    """Null index and arguments mean the first call, without arguments."""
+
+    async def deltas() -> Any:
+        yield StreamDelta(
+            tool_calls=[{"index": None, "function": {"name": "t", "arguments": "null"}}]
+        )
+
+    out = [d async for d in transform_stream(deltas())]
+    assert out[-1]["tool_calls"][0].tool_args == {}
+
+
 async def test_transform_stream_defaults() -> None:
     """Missing call fields keep the previous values and default to empty."""
 
